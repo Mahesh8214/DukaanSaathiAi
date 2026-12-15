@@ -38,8 +38,11 @@ def test_root_and_health_are_public(client: TestClient):
         ("POST", "/inventory/update", {"items": [{"product_name": "Sugar", "quantity": 4}]}),
         ("POST", "/kipps/inventory/update", {"product": "Sugar", "quantity": 4, "unit": "kg"}),
         ("GET", "/inventory/low-stock", None),
+        ("GET", "/kipps/inventory/low-stock", None),
         ("POST", "/replenishment/quotes", {}),
+        ("POST", "/kipps/replenishment/quotes", None),
         ("POST", "/orders/approve", {"order_id": "ORD-NONE", "decision": "APPROVE"}),
+        ("POST", "/kipps/orders/approve", {"order_id": "ORD-NONE", "decision": "APPROVE"}),
     ],
 )
 def test_endpoints_require_valid_bearer_token(client: TestClient, method: str, path: str, payload):
@@ -249,3 +252,53 @@ def test_kipps_inventory_update_preserves_thresholds_and_prices(client: TestClie
             ).fetchone()
         )
     assert after == before
+
+
+def test_kipps_short_endpoints_flow(client: TestClient):
+    import time
+
+    client.post(
+        "/kipps/inventory/update",
+        headers=AUTH_HEADERS,
+        json={"product": "Sugar", "quantity": 4, "unit": "kg"},
+    )
+
+    t0 = time.monotonic()
+    low_res = client.get("/kipps/inventory/low-stock", headers=AUTH_HEADERS)
+    assert time.monotonic() - t0 < 5.0
+    assert low_res.status_code == 200
+    low_body = low_res.json()
+    assert low_body["store_id"] == "STORE-001"
+    assert low_body["low_stock_count"] == 2
+    assert set(low_body["products"][0].keys()) == {
+        "product",
+        "current_stock",
+        "minimum_stock",
+        "unit",
+        "suggested_reorder",
+        "severity",
+    }
+
+    t1 = time.monotonic()
+    quotes_res = client.post("/kipps/replenishment/quotes", headers=AUTH_HEADERS)
+    assert time.monotonic() - t1 < 5.0
+    assert quotes_res.status_code == 200
+    q_body = quotes_res.json()
+    assert q_body["store_id"] == "STORE-001"
+    assert len(q_body["quotes"]) == 3
+    assert sum(1 for q in q_body["quotes"] if q["negotiated"]) == 1
+    assert "line_items" not in q_body["quotes"][0]
+    assert q_body["recommended_total"] > 0
+
+    t2 = time.monotonic()
+    approve_res = client.post(
+        "/kipps/orders/approve",
+        headers=AUTH_HEADERS,
+        json={"order_id": q_body["pending_order_id"], "decision": "APPROVE"},
+    )
+    assert time.monotonic() - t2 < 5.0
+    assert approve_res.status_code == 200
+    a_body = approve_res.json()
+    assert a_body["store_id"] == "STORE-001"
+    assert a_body["approval_status"] == "APPROVED"
+    assert a_body["order_status"] == "DISPATCHED"

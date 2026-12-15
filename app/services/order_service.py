@@ -7,13 +7,17 @@ from app.schemas import ApprovalDecision, OrderApprovalRequest, OrderApprovalRes
 from app.services.common import get_demo_store, log_automation_event, utc_now_iso
 
 
-def approve_order(payload: OrderApprovalRequest, db_path: str | None = None) -> OrderApprovalResponse:
+def approve_order(
+    payload: OrderApprovalRequest,
+    db_path: str | None = None,
+    store_id: str | None = None,
+) -> OrderApprovalResponse:
     """Validate and finalize shopkeeper approval or rejection of a pending purchase order."""
     now = utc_now_iso()
 
     with db_session(db_path) as conn:
-        store = get_demo_store(conn)
-        store_id = store["store_id"]
+        store = get_demo_store(conn, store_id)
+        resolved_store_id = store["store_id"]
 
         order = conn.execute(
             """
@@ -22,13 +26,13 @@ def approve_order(payload: OrderApprovalRequest, db_path: str | None = None) -> 
             JOIN suppliers s ON po.supplier_id = s.supplier_id
             WHERE po.order_id = ? AND po.store_id = ?
             """,
-            (payload.order_id, store_id),
+            (payload.order_id, resolved_store_id),
         ).fetchone()
 
         if order is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Purchase order '{payload.order_id}' not found for demo store '{store_id}'.",
+                detail=f"Purchase order '{payload.order_id}' not found for demo store '{resolved_store_id}'.",
             )
 
         if order["approval_status"] != "PENDING":
@@ -51,7 +55,7 @@ def approve_order(payload: OrderApprovalRequest, db_path: str | None = None) -> 
                 JOIN suppliers s ON q.supplier_id = s.supplier_id
                 WHERE q.quote_id = ? AND q.replenishment_id = ? AND q.store_id = ?
                 """,
-                (payload.quote_id, order["replenishment_id"], store_id),
+                (payload.quote_id, order["replenishment_id"], resolved_store_id),
             ).fetchone()
             if alt_quote is None:
                 raise HTTPException(
@@ -104,7 +108,7 @@ def approve_order(payload: OrderApprovalRequest, db_path: str | None = None) -> 
 
         log_automation_event(
             conn,
-            store_id=store_id,
+            store_id=resolved_store_id,
             event_type="ORDER_APPROVAL",
             action=f"Order {payload.order_id} {approval_status}",
             status_label="SUCCESS",

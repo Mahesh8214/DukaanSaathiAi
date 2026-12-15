@@ -190,3 +190,57 @@ class OrderApprovalResponse(BaseModel):
     approver_note: Optional[str] = None
     message: str
 
+
+class KippsLowStockItem(BaseModel):
+    product: str
+    current_stock: float
+    minimum_stock: float
+    unit: str
+    suggested_reorder: float
+    severity: str
+
+
+class KippsLowStockResponse(BaseModel):
+    store_id: str
+    low_stock_count: int
+    products: List[KippsLowStockItem]
+
+
+class KippsQuoteSummary(BaseModel):
+    supplier_name: str
+    total_landed_cost: float
+    delivery_days: int
+    negotiated: bool
+    is_recommended: bool
+
+
+class KippsReplenishmentQuotesResponse(BaseModel):
+    store_id: str
+    pending_order_id: str
+    recommended_supplier: str
+    recommended_total: float
+    recommendation_reason: str
+    quotes: List[KippsQuoteSummary]
+
+
+class KippsOrderApprovalRequest(BaseModel):
+    order_id: str = Field(..., min_length=1)
+    decision: ApprovalDecision
+
+    @validator("order_id")
+    def strip_kipps_order_id(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("order_id cannot be blank")
+        return cleaned
+
+
+class KippsOrderApprovalResponse(BaseModel):
+    order_id: str
+    store_id: str
+    supplier_name: str
+    total_amount: float
+    approval_status: str
+    order_status: str
+    message: str
+

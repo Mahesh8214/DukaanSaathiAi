@@ -12,6 +12,12 @@ from app.schemas import (
     InventoryUpdateRequest,
     InventoryUpdateResponse,
     KippsInventoryUpdateRequest,
+    KippsLowStockItem,
+    KippsLowStockResponse,
+    KippsOrderApprovalRequest,
+    KippsOrderApprovalResponse,
+    KippsQuoteSummary,
+    KippsReplenishmentQuotesResponse,
     LowStockResponse,
     OrderApprovalRequest,
     OrderApprovalResponse,
@@ -53,10 +59,13 @@ def root() -> dict[str, object]:
         "health_url": "/health",
         "endpoints": [
             "POST /inventory/update",
-            "POST /kipps/inventory/update",
             "GET /inventory/low-stock",
             "POST /replenishment/quotes",
             "POST /orders/approve",
+            "POST /kipps/inventory/update",
+            "GET /kipps/inventory/low-stock",
+            "POST /kipps/replenishment/quotes",
+            "POST /kipps/orders/approve",
         ],
     }
 
@@ -135,4 +144,86 @@ def api_replenishment_quotes(
 def api_approve_order(payload: OrderApprovalRequest) -> OrderApprovalResponse:
     """Approve or reject a staged purchase order."""
     return approve_order(payload)
+
+
+@app.get(
+    "/kipps/inventory/low-stock",
+    response_model=KippsLowStockResponse,
+    tags=["Kipps"],
+    dependencies=[Depends(verify_bearer_token)],
+)
+def api_kipps_low_stock() -> KippsLowStockResponse:
+    """Short low-stock summary for Kipps.AI API Functions."""
+    res = get_low_stock_products(store_id="STORE-001")
+    return KippsLowStockResponse(
+        store_id=res.store_id,
+        low_stock_count=res.low_stock_count,
+        products=[
+            KippsLowStockItem(
+                product=p.product_name,
+                current_stock=p.current_stock,
+                minimum_stock=p.minimum_stock,
+                unit=p.unit,
+                suggested_reorder=p.suggested_reorder,
+                severity=p.severity,
+            )
+            for p in res.products
+        ],
+    )
+
+
+@app.post(
+    "/kipps/replenishment/quotes",
+    response_model=KippsReplenishmentQuotesResponse,
+    tags=["Kipps"],
+    dependencies=[Depends(verify_bearer_token)],
+)
+def api_kipps_replenishment_quotes() -> KippsReplenishmentQuotesResponse:
+    """Short 3-supplier quote + counteroffer summary (no request body) for Kipps.AI."""
+    res = generate_replenishment_quotes(
+        ReplenishmentQuotesRequest(store_id="STORE-001", items=None)
+    )
+    recommended = next(q for q in res.quotes if q.is_recommended)
+    return KippsReplenishmentQuotesResponse(
+        store_id=res.store_id,
+        pending_order_id=res.pending_order_id,
+        recommended_supplier=res.recommended_supplier,
+        recommended_total=recommended.total_landed_cost,
+        recommendation_reason=res.recommendation_reason,
+        quotes=[
+            KippsQuoteSummary(
+                supplier_name=q.supplier_name,
+                total_landed_cost=q.total_landed_cost,
+                delivery_days=q.delivery_days,
+                negotiated=q.negotiated,
+                is_recommended=q.is_recommended,
+            )
+            for q in res.quotes
+        ],
+    )
+
+
+@app.post(
+    "/kipps/orders/approve",
+    response_model=KippsOrderApprovalResponse,
+    tags=["Kipps"],
+    dependencies=[Depends(verify_bearer_token)],
+)
+def api_kipps_approve_order(
+    payload: KippsOrderApprovalRequest,
+) -> KippsOrderApprovalResponse:
+    """Short order approval endpoint for Kipps.AI API Functions."""
+    res = approve_order(
+        OrderApprovalRequest(order_id=payload.order_id, decision=payload.decision),
+        store_id="STORE-001",
+    )
+    return KippsOrderApprovalResponse(
+        order_id=res.order_id,
+        store_id=res.store_id,
+        supplier_name=res.supplier_name,
+        total_amount=res.total_amount,
+        approval_status=res.approval_status,
+        order_status=res.order_status,
+        message=res.message,
+    )
 

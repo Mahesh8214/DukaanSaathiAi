@@ -1,0 +1,5 @@
+supplier_id,supplier_name,phone,address,authorized,reliability_score,delivery_charge,delivery_days,pricing_multiplier,accepts_counteroffer
+SUP-001,Mahadev Wholesale,+919811112233,Mandi Road Jodhpur,1,0.95,60.0,1,1.07,1
+SUP-002,Sharma Traders,+919822223344,Station Bazar Jodhpur,1,0.86,80.0,2,1.10,0
+SUP-003,Bikaner Agro Mart,+919833334455,Industrial Area Jodhpur,1,0.75,40.0,2,1.03,0
+

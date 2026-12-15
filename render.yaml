@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: dukaansaathi-ai-mvp
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.5
+      - key: APP_NAME
+        value: DukaanSaathi AI MVP
+      - key: DATABASE_PATH
+        value: dukaansaathi.db
+      - key: DEMO_STORE_ID
+        value: STORE-001
+      - key: DEMO_STORE_NAME
+        value: Mahesh General Store
+      - key: DEMO_BUDGET_LIMIT
+        value: "10000.0"
+      - key: API_BEARER_TOKEN
+        generateValue: true
+

@@ -1,0 +1,211 @@
+"""Automated tests for the DukaanSaathi AI MVP."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.seed import seed_demo_data
+
+TOKEN = "test-secret-token"
+AUTH_HEADERS = {"Authorization": f"Bearer {TOKEN}"}
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    db_file = tmp_path / "test_dukaansaathi.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_file))
+    monkeypatch.setenv("API_BEARER_TOKEN", TOKEN)
+    monkeypatch.setenv("DEMO_BUDGET_LIMIT", "10000.0")
+
+    seed_demo_data(str(db_file))
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_root_and_health_are_public(client: TestClient):
+    root_res = client.get("/")
+    assert root_res.status_code == 200
+    assert root_res.json()["docs_url"] == "/docs"
+
+    res = client.get("/health")
+    assert res.status_code == 200
+    assert res.json()["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "method,path,payload",
+    [
+        ("POST", "/inventory/update", {"items": [{"product_name": "Sugar", "quantity": 4}]}),
+        ("GET", "/inventory/low-stock", None),
+        ("POST", "/replenishment/quotes", {}),
+        ("POST", "/orders/approve", {"order_id": "ORD-NONE", "decision": "APPROVE"}),
+    ],
+)
+def test_endpoints_require_valid_bearer_token(client: TestClient, method: str, path: str, payload):
+    res_missing = client.request(method, path, json=payload)
+    assert res_missing.status_code == 401
+
+    res_wrong = client.request(
+        method,
+        path,
+        json=payload,
+        headers={"Authorization": "Bearer wrong-token"},
+    )
+    assert res_wrong.status_code == 401
+
+
+def test_inventory_update_and_low_stock_detection(client: TestClient):
+    # Initially Toor Dal (3 < 6) is low stock from sample data
+    initial_low = client.get("/inventory/low-stock", headers=AUTH_HEADERS)
+    assert initial_low.status_code == 200
+    assert initial_low.json()["low_stock_count"] == 1
+    assert initial_low.json()["products"][0]["product_name"] == "Toor Dal"
+
+    # Update Sugar to 4 kg and Cooking Oil to 2 litre (PRD demo scenario)
+    update_res = client.post(
+        "/inventory/update",
+        headers=AUTH_HEADERS,
+        json={
+            "items": [
+                {"product_name": "Sugar", "quantity": 4, "mode": "set"},
+                {"product_name": "Cooking Oil", "quantity": 2, "mode": "set"},
+            ]
+        },
+    )
+    assert update_res.status_code == 200
+    body = update_res.json()
+    assert body["store_name"] == "Mahesh General Store"
+    assert body["updated_count"] == 2
+    assert body["low_stock_triggered"] == 2
+
+    low_res = client.get("/inventory/low-stock", headers=AUTH_HEADERS)
+    assert low_res.status_code == 200
+    low_data = low_res.json()
+    assert low_data["low_stock_count"] == 3
+    by_name = {p["product_name"]: p for p in low_data["products"]}
+    assert by_name["Sugar"]["suggested_reorder"] == 16.0
+    assert by_name["Cooking Oil"]["suggested_reorder"] == 18.0
+    assert by_name["Cooking Oil"]["severity"] == "CRITICAL"
+
+
+def test_inventory_add_subtract_and_validation(client: TestClient):
+    add_res = client.post(
+        "/inventory/update",
+        headers=AUTH_HEADERS,
+        json={"items": [{"product_name": "Toor Dal", "quantity": 10, "mode": "add"}]},
+    )
+    assert add_res.status_code == 200
+    assert add_res.json()["items"][0]["current_stock"] == 13.0
+    assert add_res.json()["items"][0]["is_low_stock"] is False
+
+    bad_sub = client.post(
+        "/inventory/update",
+        headers=AUTH_HEADERS,
+        json={"items": [{"product_name": "Sugar", "quantity": 999, "mode": "subtract"}]},
+    )
+    assert bad_sub.status_code == 400
+
+    bad_store = client.get("/inventory/low-stock?store_id=OTHER-STORE", headers=AUTH_HEADERS)
+    assert bad_store.status_code == 404
+
+
+def test_replenishment_quotes_3_suppliers_1_counteroffer_and_order_approval(client: TestClient):
+    # Trigger low stock on Sugar (4 kg -> reorder 16 kg) and Cooking Oil (2 L -> reorder 18 L)
+    client.post(
+        "/inventory/update",
+        headers=AUTH_HEADERS,
+        json={
+            "items": [
+                {"product_name": "Sugar", "quantity": 4},
+                {"product_name": "Cooking Oil", "quantity": 2},
+            ]
+        },
+    )
+
+    quotes_res = client.post("/replenishment/quotes", headers=AUTH_HEADERS, json={})
+    assert quotes_res.status_code == 200
+    q_data = quotes_res.json()
+
+    assert len(q_data["quotes"]) == 3
+    negotiated_quotes = [q for q in q_data["quotes"] if q["negotiated"]]
+    non_negotiated_quotes = [q for q in q_data["quotes"] if not q["negotiated"]]
+    assert len(negotiated_quotes) == 1
+    assert len(non_negotiated_quotes) == 2
+
+    neg = negotiated_quotes[0]
+    assert neg["negotiation_status"] == "COUNTER_ACCEPTED"
+    assert neg["counteroffer_total"] is not None
+    assert neg["final_subtotal"] < neg["initial_subtotal"]
+
+    recommended = [q for q in q_data["quotes"] if q["is_recommended"]]
+    assert len(recommended) == 1
+    assert recommended[0]["quote_id"] == q_data["recommended_quote_id"]
+
+    order_id = q_data["pending_order_id"]
+
+    # Approve the pending order
+    approve_res = client.post(
+        "/orders/approve",
+        headers=AUTH_HEADERS,
+        json={"order_id": order_id, "decision": "APPROVE", "approver_note": "Approved via WhatsApp"},
+    )
+    assert approve_res.status_code == 200
+    a_data = approve_res.json()
+    assert a_data["approval_status"] == "APPROVED"
+    assert a_data["order_status"] == "DISPATCHED"
+    assert a_data["quote_id"] == q_data["recommended_quote_id"]
+
+    # Duplicate approval must be rejected with 409
+    dup_res = client.post(
+        "/orders/approve",
+        headers=AUTH_HEADERS,
+        json={"order_id": order_id, "decision": "APPROVE"},
+    )
+    assert dup_res.status_code == 409
+
+
+def test_order_rejection_and_alternate_quote(client: TestClient):
+    quotes_res = client.post(
+        "/replenishment/quotes",
+        headers=AUTH_HEADERS,
+        json={"items": [{"product_name": "Sugar", "quantity": 10}]},
+    )
+    assert quotes_res.status_code == 200
+    q_data = quotes_res.json()
+    order_id = q_data["pending_order_id"]
+    alt_quote = next(q for q in q_data["quotes"] if not q["is_recommended"])
+
+    reject_res = client.post(
+        "/orders/approve",
+        headers=AUTH_HEADERS,
+        json={
+            "order_id": order_id,
+            "decision": "REJECT",
+            "quote_id": alt_quote["quote_id"],
+            "approver_note": "Will check local market",
+        },
+    )
+    assert reject_res.status_code == 200
+    r_data = reject_res.json()
+    assert r_data["approval_status"] == "REJECTED"
+    assert r_data["order_status"] == "CANCELLED"
+    assert r_data["quote_id"] == alt_quote["quote_id"]
+
+
+def test_budget_limit_enforced_on_approval(client: TestClient):
+    # Default demo store budget limit is INR 10,000.0; 100 L of Cooking Oil exceeds it.
+    quotes_res = client.post(
+        "/replenishment/quotes",
+        headers=AUTH_HEADERS,
+        json={"items": [{"product_name": "Cooking Oil", "quantity": 100}]},
+    )
+    assert quotes_res.status_code == 200
+    order_id = quotes_res.json()["pending_order_id"]
+
+    approve_res = client.post(
+        "/orders/approve",
+        headers=AUTH_HEADERS,
+        json={"order_id": order_id, "decision": "APPROVE"},
+    )
+    assert approve_res.status_code == 400
+    assert "budget limit" in approve_res.json()["detail"].lower()

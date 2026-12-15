@@ -41,6 +41,19 @@ class InventoryUpdateRequest(BaseModel):
         return v
 
 
+class KippsInventoryUpdateRequest(BaseModel):
+    product: str = Field(..., min_length=1, description="Product name, e.g. Sugar")
+    quantity: float = Field(..., ge=0, description="New stock quantity")
+    unit: str = Field(..., min_length=1, description="Measurement unit, e.g. kg")
+
+    @validator("product", "unit")
+    def strip_non_empty(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("field cannot be blank")
+        return cleaned
+
+
 class UpdatedInventoryProduct(BaseModel):
     product_name: str
     previous_stock: Optional[float]

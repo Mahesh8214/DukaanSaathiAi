@@ -36,6 +36,7 @@ def test_root_and_health_are_public(client: TestClient):
     "method,path,payload",
     [
         ("POST", "/inventory/update", {"items": [{"product_name": "Sugar", "quantity": 4}]}),
+        ("POST", "/kipps/inventory/update", {"product": "Sugar", "quantity": 4, "unit": "kg"}),
         ("GET", "/inventory/low-stock", None),
         ("POST", "/replenishment/quotes", {}),
         ("POST", "/orders/approve", {"order_id": "ORD-NONE", "decision": "APPROVE"}),
@@ -209,3 +210,42 @@ def test_budget_limit_enforced_on_approval(client: TestClient):
     )
     assert approve_res.status_code == 400
     assert "budget limit" in approve_res.json()["detail"].lower()
+
+
+def test_kipps_inventory_update_preserves_thresholds_and_prices(client: TestClient, tmp_path):
+    from app.database import get_connection
+
+    db_file = str(tmp_path / "test_dukaansaathi.db")
+    with get_connection(db_file) as conn:
+        before = dict(
+            conn.execute(
+                "SELECT minimum_stock, target_stock, target_unit_price, max_unit_price "
+                "FROM products WHERE store_id = 'STORE-001' AND product_name = 'Sugar'"
+            ).fetchone()
+        )
+
+    res = client.post(
+        "/kipps/inventory/update",
+        headers=AUTH_HEADERS,
+        json={"product": "Sugar", "quantity": 4, "unit": "kg"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["store_id"] == "STORE-001"
+    assert body["updated_count"] == 1
+    assert body["low_stock_triggered"] == 1
+    item = body["items"][0]
+    assert item["product_name"] == "Sugar"
+    assert item["current_stock"] == 4.0
+    assert item["unit"] == "kg"
+    assert item["is_low_stock"] is True
+    assert item["suggested_reorder"] == 16.0
+
+    with get_connection(db_file) as conn:
+        after = dict(
+            conn.execute(
+                "SELECT minimum_stock, target_stock, target_unit_price, max_unit_price "
+                "FROM products WHERE store_id = 'STORE-001' AND product_name = 'Sugar'"
+            ).fetchone()
+        )
+    assert after == before

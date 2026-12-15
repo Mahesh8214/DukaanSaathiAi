@@ -8,13 +8,16 @@ from fastapi import Body, Depends, FastAPI, Query
 from app.auth import verify_bearer_token
 from app.config import get_settings
 from app.schemas import (
+    InventoryUpdateItem,
     InventoryUpdateRequest,
     InventoryUpdateResponse,
+    KippsInventoryUpdateRequest,
     LowStockResponse,
     OrderApprovalRequest,
     OrderApprovalResponse,
     ReplenishmentQuotesRequest,
     ReplenishmentQuotesResponse,
+    UpdateMode,
 )
 from app.seed import seed_demo_data
 from app.services.inventory_service import get_low_stock_products, update_inventory
@@ -50,6 +53,7 @@ def root() -> dict[str, object]:
         "health_url": "/health",
         "endpoints": [
             "POST /inventory/update",
+            "POST /kipps/inventory/update",
             "GET /inventory/low-stock",
             "POST /replenishment/quotes",
             "POST /orders/approve",
@@ -72,6 +76,28 @@ def health_check() -> dict[str, str]:
 def api_update_inventory(payload: InventoryUpdateRequest) -> InventoryUpdateResponse:
     """Update inventory levels for the demo store."""
     return update_inventory(payload)
+
+
+@app.post(
+    "/kipps/inventory/update",
+    response_model=InventoryUpdateResponse,
+    tags=["Kipps"],
+    dependencies=[Depends(verify_bearer_token)],
+)
+def api_kipps_update_inventory(payload: KippsInventoryUpdateRequest) -> InventoryUpdateResponse:
+    """Flat-payload inventory update endpoint for Kipps.AI API Functions."""
+    mapped = InventoryUpdateRequest(
+        store_id="STORE-001",
+        items=[
+            InventoryUpdateItem(
+                product_name=payload.product,
+                quantity=payload.quantity,
+                mode=UpdateMode.SET,
+                unit=payload.unit,
+            )
+        ],
+    )
+    return update_inventory(mapped)
 
 
 @app.get(

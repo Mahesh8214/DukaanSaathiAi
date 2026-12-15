@@ -1557,3 +1557,5 @@ Its objective is not simply to answer shopkeepers' questions, but to take respon
 **Document type:** Product Requirement Document + Software Development Blueprint  
 **Project:** DukaanSaathi AI  
 **Development approach:** MVP-first, modular, WhatsApp-first, approval-controlled autonomy.
+
+

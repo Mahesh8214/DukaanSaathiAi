@@ -44,6 +44,7 @@ app = FastAPI(
     version="0.1.0",
     description="Simple MVP backend for DukaanSaathi AI with FastAPI, SQLite, and Bearer auth.",
     lifespan=lifespan,
+    swagger_ui_parameters={"persistAuthorization": True},
 )
 
 

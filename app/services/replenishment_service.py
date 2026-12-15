@@ -249,7 +249,10 @@ def generate_replenishment_quotes(
                     replenishment_id,
                     store_id,
                     q["supplier_id"],
-                    json.dumps([li.dict() for li in q["line_items"]]),
+                    json.dumps([
+                        li.model_dump() if hasattr(li, "model_dump") else li.dict()
+                        for li in q["line_items"]
+                    ]),
                     q["initial_subtotal"],
                     q["final_subtotal"],
                     q["delivery_charge"],
@@ -280,7 +283,10 @@ def generate_replenishment_quotes(
                 replenishment_id,
                 best_quote["quote_id"],
                 best_quote["supplier_id"],
-                json.dumps([li.dict() for li in best_quote["line_items"]]),
+                json.dumps([
+                    li.model_dump() if hasattr(li, "model_dump") else li.dict()
+                    for li in best_quote["line_items"]
+                ]),
                 best_quote["total_landed_cost"],
                 "PENDING",
                 "AWAITING_APPROVAL",

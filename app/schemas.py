@@ -32,7 +32,13 @@ class InventoryUpdateItem(BaseModel):
 
 class InventoryUpdateRequest(BaseModel):
     store_id: Optional[str] = Field(default=None, description="Optional demo store ID")
-    items: List[InventoryUpdateItem] = Field(..., min_items=1)
+    items: List[InventoryUpdateItem]
+
+    @validator("items")
+    def items_non_empty(cls, v: List[InventoryUpdateItem]) -> List[InventoryUpdateItem]:
+        if not v:
+            raise ValueError("items must contain at least one item")
+        return v
 
 
 class UpdatedInventoryProduct(BaseModel):

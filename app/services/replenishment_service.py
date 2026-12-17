@@ -14,30 +14,30 @@ from app.schemas import (
     ReplenishmentQuotesResponse,
     SupplierQuoteResponse,
 )
-from app.services.common import get_demo_store, log_automation_event, utc_now_iso
+from app.services.common import log_conversation_event, resolve_shop, utc_now_iso
 
 
 def _load_requested_items(
     db: Database[dict[str, Any]],
-    store_id: str,
+    shop_phone: str,
     payload: ReplenishmentQuotesRequest,
 ) -> list[dict[str, Any]]:
-    """Resolve explicit replenishment items or auto-detect from low-stock inventory."""
+    """Resolve explicit replenishment items or auto-detect from low-stock inventory for this shop."""
     resolved: list[dict[str, Any]] = []
-    products_col = db["products"]
+    inventory_col = db["inventory"]
 
     if payload.items:
         for req_item in payload.items:
-            product = products_col.find_one(
+            product = inventory_col.find_one(
                 {
-                    "store_id": store_id,
+                    "shop_phone": shop_phone,
                     "product_name_lower": req_item.product_name.lower(),
                 }
             )
             if product is None:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
-                    detail=f"Product '{req_item.product_name}' not found in demo store inventory.",
+                    detail=f"Product '{req_item.product_name}' not found in shop inventory.",
                 )
             resolved.append(
                 {
@@ -51,9 +51,9 @@ def _load_requested_items(
         return resolved
 
     low_rows = list(
-        products_col.find(
+        inventory_col.find(
             {
-                "store_id": store_id,
+                "shop_phone": shop_phone,
                 "$expr": {"$lt": ["$current_stock", "$minimum_stock"]},
             }
         ).sort("product_name", ASCENDING)
@@ -110,6 +110,7 @@ def _score_quotes(quotes: list[dict[str, Any]]) -> None:
 
 def generate_replenishment_quotes(
     payload: ReplenishmentQuotesRequest,
+    phone: str | None = None,
     db_name: str | None = None,
 ) -> ReplenishmentQuotesResponse:
     """Simulate 3 supplier quotes, perform 1 counteroffer negotiation, score, and stage a pending order."""
@@ -118,10 +119,11 @@ def generate_replenishment_quotes(
     pending_order_id = f"ORD-{uuid.uuid4().hex[:8].upper()}"
 
     db = get_database(db_name=db_name)
-    store = get_demo_store(db, payload.store_id)
-    store_id = store["store_id"]
+    shop = resolve_shop(db, phone=phone, store_id=payload.store_id)
+    shop_phone = shop["phone"]
+    shop_store_id = shop.get("store_id", shop_phone)
 
-    items = _load_requested_items(db, store_id, payload)
+    items = _load_requested_items(db, shop_phone, payload)
     suppliers = list(
         db["suppliers"]
         .find({"authorized": {"$in": [True, 1]}})
@@ -134,16 +136,6 @@ def generate_replenishment_quotes(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="At least 3 authorized suppliers are required in the database.",
         )
-
-    db["replenishment_requests"].insert_one(
-        {
-            "replenishment_id": replenishment_id,
-            "store_id": store_id,
-            "items": items,
-            "status": "QUOTED",
-            "created_at": now,
-        }
-    )
 
     negotiated_supplier_id = _pick_counteroffer_supplier_id(suppliers)
     built_quotes: list[dict[str, Any]] = []
@@ -242,7 +234,8 @@ def generate_replenishment_quotes(
             {
                 "quote_id": q["quote_id"],
                 "replenishment_id": replenishment_id,
-                "store_id": store_id,
+                "shop_phone": shop_phone,
+                "store_id": shop_store_id,
                 "supplier_id": q["supplier_id"],
                 "supplier_name": q["supplier_name"],
                 "items": serialized_items,
@@ -270,7 +263,8 @@ def generate_replenishment_quotes(
     db["purchase_orders"].insert_one(
         {
             "order_id": pending_order_id,
-            "store_id": store_id,
+            "shop_phone": shop_phone,
+            "store_id": shop_store_id,
             "replenishment_id": replenishment_id,
             "quote_id": best_quote["quote_id"],
             "supplier_id": best_quote["supplier_id"],
@@ -285,9 +279,9 @@ def generate_replenishment_quotes(
         }
     )
 
-    log_automation_event(
+    log_conversation_event(
         db,
-        store_id=store_id,
+        shop_phone=shop_phone,
         event_type="REPLENISHMENT_QUOTES",
         action=f"Collected 3 supplier quotes and ran 1 counteroffer ({replenishment_id})",
         status_label="SUCCESS",
@@ -308,8 +302,8 @@ def generate_replenishment_quotes(
     quote_models.sort(key=lambda q: q.score, reverse=True)
 
     return ReplenishmentQuotesResponse(
-        store_id=store["store_id"],
-        store_name=store["store_name"],
+        store_id=shop_store_id,
+        store_name=shop["shop_name"],
         replenishment_id=replenishment_id,
         pending_order_id=pending_order_id,
         recommended_quote_id=best_quote["quote_id"],

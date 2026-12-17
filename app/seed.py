@@ -1,4 +1,4 @@
-"""Seed the single demo store, sample products, and 3 simulated suppliers into MongoDB."""
+"""Seed the demo shop, sample inventory, and 3 simulated suppliers into MongoDB."""
 
 import csv
 from datetime import datetime, timezone
@@ -9,8 +9,10 @@ from pymongo.database import Database
 
 from app.config import get_settings
 from app.database import init_db
+from app.schemas import extract_phone_digits
 
 SAMPLE_DATA_DIR = Path(__file__).resolve().parent.parent / "sample_data"
+DEMO_SHOP_PHONE = "+919876543210"
 
 
 def utc_now_iso() -> str:
@@ -21,8 +23,8 @@ def utc_now_iso() -> str:
 def _is_database_empty(db: Database[dict[str, Any]]) -> bool:
     """Return True only when core collections contain no documents."""
     return (
-        db["stores"].count_documents({}, limit=1) == 0
-        and db["products"].count_documents({}, limit=1) == 0
+        db["shops"].count_documents({}, limit=1) == 0
+        and db["inventory"].count_documents({}, limit=1) == 0
         and db["suppliers"].count_documents({}, limit=1) == 0
     )
 
@@ -36,13 +38,15 @@ def seed_demo_data(db_name: str | None = None, mongodb_uri: str | None = None) -
     settings = get_settings()
     now = utc_now_iso()
 
-    db["stores"].insert_one(
+    db["shops"].insert_one(
         {
+            "phone": DEMO_SHOP_PHONE,
+            "phone_digits": extract_phone_digits(DEMO_SHOP_PHONE),
             "store_id": settings.demo_store_id,
-            "store_name": settings.demo_store_name,
-            "owner_phone": "+919876543210",
-            "location": "Jodhpur",
-            "preferred_language": "Hinglish",
+            "shop_name": settings.demo_store_name,
+            "owner_name": "Mahesh Sharma",
+            "city": "Jodhpur",
+            "language": "Hinglish",
             "budget_limit": settings.demo_budget_limit,
             "created_at": now,
         }
@@ -55,6 +59,7 @@ def seed_demo_data(db_name: str | None = None, mongodb_uri: str | None = None) -
             name = row["product_name"].strip()
             product_docs.append(
                 {
+                    "shop_phone": DEMO_SHOP_PHONE,
                     "store_id": settings.demo_store_id,
                     "product_name": name,
                     "product_name_lower": name.lower(),
@@ -68,7 +73,7 @@ def seed_demo_data(db_name: str | None = None, mongodb_uri: str | None = None) -
                 }
             )
     if product_docs:
-        db["products"].insert_many(product_docs)
+        db["inventory"].insert_many(product_docs)
 
     suppliers_csv = SAMPLE_DATA_DIR / "suppliers.csv"
     supplier_docs: list[dict[str, Any]] = []
@@ -92,11 +97,11 @@ def seed_demo_data(db_name: str | None = None, mongodb_uri: str | None = None) -
     if supplier_docs:
         db["suppliers"].insert_many(supplier_docs)
 
-    db["automation_logs"].insert_one(
+    db["conversations"].insert_one(
         {
-            "store_id": settings.demo_store_id,
+            "shop_phone": DEMO_SHOP_PHONE,
             "event_type": "SYSTEM_SEED",
-            "action": "Initialized demo store, products, and 3 suppliers",
+            "action": "Initialized demo shop, inventory, and 3 suppliers",
             "status": "SUCCESS",
             "details": settings.demo_store_name,
             "created_at": now,

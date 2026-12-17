@@ -6,12 +6,14 @@ from app.database import get_database
 from app.schemas import (
     InventoryUpdateRequest,
     InventoryUpdateResponse,
+    KippsLowStockItem,
+    KippsLowStockResponse,
     LowStockProduct,
     LowStockResponse,
     UpdatedInventoryProduct,
     UpdateMode,
 )
-from app.services.common import get_demo_store, log_automation_event, utc_now_iso
+from app.services.common import log_conversation_event, resolve_shop, utc_now_iso
 
 
 def _compute_new_stock(previous: float, quantity: float, mode: UpdateMode) -> float:
@@ -30,22 +32,24 @@ def _compute_new_stock(previous: float, quantity: float, mode: UpdateMode) -> fl
 
 def update_inventory(
     payload: InventoryUpdateRequest,
+    phone: str | None = None,
     db_name: str | None = None,
 ) -> InventoryUpdateResponse:
-    """Update or insert products for the demo store and flag low-stock items."""
+    """Update or insert products in inventory strictly for the resolved shop."""
     now = utc_now_iso()
     updated_items: list[UpdatedInventoryProduct] = []
     low_stock_triggered = 0
 
     db = get_database(db_name=db_name)
-    store = get_demo_store(db, payload.store_id)
-    store_id = store["store_id"]
-    products_col = db["products"]
+    shop = resolve_shop(db, phone=phone, store_id=payload.store_id)
+    shop_phone = shop["phone"]
+    shop_store_id = shop.get("store_id", shop_phone)
+    inventory_col = db["inventory"]
 
     for item in payload.items:
-        existing = products_col.find_one(
+        existing = inventory_col.find_one(
             {
-                "store_id": store_id,
+                "shop_phone": shop_phone,
                 "product_name_lower": item.product_name.lower(),
             }
         )
@@ -69,9 +73,10 @@ def update_inventory(
             previous_stock = None
             canonical_name = item.product_name
 
-            products_col.insert_one(
+            inventory_col.insert_one(
                 {
-                    "store_id": store_id,
+                    "shop_phone": shop_phone,
+                    "store_id": shop_store_id,
                     "product_name": canonical_name,
                     "product_name_lower": canonical_name.lower(),
                     "current_stock": new_stock,
@@ -99,7 +104,7 @@ def update_inventory(
             unit = item.unit or existing["unit"]
             canonical_name = existing["product_name"]
 
-            products_col.update_one(
+            inventory_col.update_one(
                 {"_id": existing["_id"]},
                 {
                     "$set": {
@@ -130,9 +135,9 @@ def update_inventory(
             )
         )
 
-    log_automation_event(
+    log_conversation_event(
         db,
-        store_id=store_id,
+        shop_phone=shop_phone,
         event_type="INVENTORY_UPDATE",
         action=f"Updated {len(updated_items)} inventory item(s)",
         status_label="SUCCESS",
@@ -140,25 +145,28 @@ def update_inventory(
     )
 
     return InventoryUpdateResponse(
-        store_id=store["store_id"],
-        store_name=store["store_name"],
+        store_id=shop_store_id,
+        store_name=shop["shop_name"],
         updated_count=len(updated_items),
         low_stock_triggered=low_stock_triggered,
         items=updated_items,
     )
 
 
-def get_low_stock_products(
+def _fetch_low_stock(
     store_id: str | None = None,
+    phone: str | None = None,
     db_name: str | None = None,
-) -> LowStockResponse:
-    """Detect all products below their minimum stock threshold for the demo store."""
+) -> tuple[dict, list[LowStockProduct]]:
+    """Fetch low-stock items strictly for the resolved shop."""
     db = get_database(db_name=db_name)
-    store = get_demo_store(db, store_id)
+    shop = resolve_shop(db, phone=phone, store_id=store_id)
+    shop_phone = shop["phone"]
+
     rows = list(
-        db["products"].find(
+        db["inventory"].find(
             {
-                "store_id": store["store_id"],
+                "shop_phone": shop_phone,
                 "$expr": {"$lt": ["$current_stock", "$minimum_stock"]},
             }
         )
@@ -189,18 +197,50 @@ def get_low_stock_products(
             )
         )
 
-    log_automation_event(
+    log_conversation_event(
         db,
-        store_id=store["store_id"],
+        shop_phone=shop_phone,
         event_type="LOW_STOCK_CHECK",
         action="Evaluated inventory thresholds",
         status_label="SUCCESS",
         details=f"low_stock_count={len(products)}",
     )
+    return shop, products
+
+
+def get_low_stock_products(
+    store_id: str | None = None,
+    phone: str | None = None,
+    db_name: str | None = None,
+) -> LowStockResponse:
+    """Detect all products below minimum_stock strictly for the resolved shop."""
+    shop, products = _fetch_low_stock(store_id=store_id, phone=phone, db_name=db_name)
+    shop_store_id = shop.get("store_id", shop["phone"])
 
     return LowStockResponse(
-        store_id=store["store_id"],
-        store_name=store["store_name"],
+        store_id=shop_store_id,
+        store_name=shop["shop_name"],
         low_stock_count=len(products),
         products=products,
+    )
+
+
+def get_kipps_low_stock(phone: str, db_name: str | None = None) -> KippsLowStockResponse:
+    """Return compact low-stock summary keyed by the shop's canonical phone."""
+    shop, products = _fetch_low_stock(phone=phone, db_name=db_name)
+    return KippsLowStockResponse(
+        phone=shop["phone"],
+        shop_name=shop["shop_name"],
+        low_stock_count=len(products),
+        products=[
+            KippsLowStockItem(
+                product=p.product_name,
+                current_stock=p.current_stock,
+                minimum_stock=p.minimum_stock,
+                unit=p.unit,
+                suggested_reorder=p.suggested_reorder,
+                severity=p.severity,
+            )
+            for p in products
+        ],
     )

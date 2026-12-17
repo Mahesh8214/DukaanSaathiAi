@@ -38,9 +38,9 @@
 
     .chat-shell {
       width: 100%;
-      max-width: 540px;
-      height: 88vh;
-      min-height: 540px;
+      max-width: 580px;
+      height: 90vh;
+      min-height: 580px;
       background: var(--wa-bg);
       border-radius: 12px;
       overflow: hidden;
@@ -53,7 +53,7 @@
     .wa-header {
       background: var(--wa-teal-dark);
       color: #ffffff;
-      padding: 14px 16px;
+      padding: 13px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -88,13 +88,13 @@
 
     .wa-subtitle {
       font-size: 12px;
-      opacity: 0.85;
+      opacity: 0.88;
       margin-top: 2px;
     }
 
-    .token-bar {
+    .config-bar {
       background: var(--wa-panel);
-      padding: 10px 14px;
+      padding: 8px 14px;
       border-bottom: 1px solid var(--wa-border);
       display: flex;
       align-items: center;
@@ -102,20 +102,21 @@
       flex-wrap: wrap;
     }
 
-    .token-bar label {
+    .config-bar label {
       font-size: 12px;
       font-weight: 600;
       color: var(--wa-muted);
+      min-width: 72px;
     }
 
-    .token-input-wrap {
+    .input-wrap {
       flex: 1;
       min-width: 180px;
       display: flex;
       gap: 6px;
     }
 
-    .token-bar input {
+    .config-bar input {
       flex: 1;
       padding: 7px 10px;
       border-radius: 8px;
@@ -125,11 +126,11 @@
       background: #ffffff;
     }
 
-    .token-bar input:focus {
+    .config-bar input:focus {
       border-color: var(--wa-teal);
     }
 
-    .token-bar input.token-missing {
+    .config-bar input.input-missing {
       border-color: var(--wa-err-border);
       background: #fff5f5;
     }
@@ -141,6 +142,7 @@
       border-radius: 8px;
       padding: 6px 10px;
       font-size: 12px;
+      font-weight: 600;
       cursor: pointer;
     }
 
@@ -148,7 +150,22 @@
       background: #f5f6f6;
     }
 
-    .token-status {
+    .btn-primary-small {
+      border: none;
+      background: var(--wa-teal);
+      color: #ffffff;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-primary-small:hover {
+      background: var(--wa-teal-dark);
+    }
+
+    .badge {
       font-size: 11px;
       font-weight: 600;
       padding: 3px 8px;
@@ -157,9 +174,14 @@
       color: #9b1c1c;
     }
 
-    .token-status.ready {
+    .badge.ready {
       background: #dcfce7;
       color: #166534;
+    }
+
+    .badge.pending {
+      background: #fef3c7;
+      color: #92400e;
     }
 
     .messages {
@@ -174,7 +196,7 @@
     }
 
     .bubble {
-      max-width: 85%;
+      max-width: 86%;
       padding: 9px 12px 6px;
       border-radius: 10px;
       font-size: 14px;
@@ -287,14 +309,14 @@
         <div class="wa-avatar">DS</div>
         <div>
           <div class="wa-title">DukaanSaathi AI</div>
-          <div class="wa-subtitle">Mahesh General Store · STORE-001</div>
+          <div id="headerSubtitle" class="wa-subtitle">Enter API token &amp; test phone number</div>
         </div>
       </div>
     </header>
 
-    <div class="token-bar">
+    <div class="config-bar">
       <label for="apiToken">API Token</label>
-      <div class="token-input-wrap">
+      <div class="input-wrap">
         <input
           id="apiToken"
           type="password"
@@ -303,22 +325,32 @@
         />
         <button id="toggleTokenBtn" type="button" class="btn-small">Show</button>
       </div>
-      <span id="tokenStatus" class="token-status">Required</span>
+      <span id="tokenStatus" class="badge">Required</span>
+    </div>
+
+    <div class="config-bar">
+      <label for="shopPhone">Shop Phone</label>
+      <div class="input-wrap">
+        <input
+          id="shopPhone"
+          type="text"
+          placeholder="e.g. +919900112233"
+          autocomplete="off"
+        />
+        <button id="usePhoneBtn" type="button" class="btn-primary-small">Use Phone</button>
+      </div>
+      <span id="shopStatus" class="badge">Not Connected</span>
     </div>
 
     <main id="messages" class="messages"></main>
 
-    <div id="quickActions" class="quick-actions">
-      <button type="button" class="chip" data-msg="Sugar 4 kg bacha hai">Sugar 4 kg bacha hai</button>
-      <button type="button" class="chip" data-msg="Kya kam hai?">Kya kam hai?</button>
-      <button type="button" class="chip" data-msg="Quotation mangao">Quotation mangao</button>
-    </div>
+    <div id="quickActions" class="quick-actions"></div>
 
     <form id="chatForm" class="composer">
       <input
         id="msgInput"
         type="text"
-        placeholder="Type a message (e.g. Sugar 4 kg bacha hai)..."
+        placeholder="Type a message..."
         autocomplete="off"
       />
       <button id="sendBtn" type="submit" class="send-btn">Send</button>
@@ -333,7 +365,17 @@
     const apiTokenInput = document.getElementById("apiToken");
     const toggleTokenBtn = document.getElementById("toggleTokenBtn");
     const tokenStatusEl = document.getElementById("tokenStatus");
+    const shopPhoneInput = document.getElementById("shopPhone");
+    const usePhoneBtn = document.getElementById("usePhoneBtn");
+    const shopStatusEl = document.getElementById("shopStatus");
+    const headerSubtitleEl = document.getElementById("headerSubtitle");
     const quickActionsEl = document.getElementById("quickActions");
+
+    // Conversation state machine
+    let mode = "NEED_PHONE"; // NEED_PHONE | REG_SHOP_NAME | REG_OWNER | REG_CITY | REG_BUDGET | REG_CONFIRM | COLLECT_PRODUCTS | READY
+    let activePhone = "";
+    let activeShopName = "";
+    let regDraft = { shop_name: "", owner_name: "", city: "", budget_limit: 10000 };
 
     function escapeHtml(value) {
       return String(value)
@@ -356,12 +398,34 @@
       messagesEl.scrollTop = messagesEl.scrollHeight;
     }
 
+    function setQuickChips(labels) {
+      quickActionsEl.innerHTML = "";
+      for (const label of labels) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chip";
+        btn.dataset.msg = label;
+        btn.textContent = label;
+        quickActionsEl.appendChild(btn);
+      }
+    }
+
+    function setReadyChips(extra = []) {
+      setQuickChips([
+        "Sugar 4 kg bacha hai",
+        "Kya kam hai?",
+        "Quotation mangao",
+        "Add products",
+        ...extra,
+      ]);
+    }
+
     function updateTokenBadge() {
       const hasToken = apiTokenInput.value.trim().length > 0;
       tokenStatusEl.textContent = hasToken ? "Token Set" : "Required";
       tokenStatusEl.classList.toggle("ready", hasToken);
       if (hasToken) {
-        apiTokenInput.classList.remove("token-missing");
+        apiTokenInput.classList.remove("input-missing");
       }
     }
 
@@ -373,6 +437,10 @@
       toggleTokenBtn.textContent = isPassword ? "Hide" : "Show";
     });
 
+    function normalizePhoneInput(raw) {
+      return raw.replace(/[\s\-()]+/g, "").trim();
+    }
+
     function normalizeUnit(rawUnit) {
       const u = rawUnit.toLowerCase();
       if (u === "kgs") return "kg";
@@ -382,11 +450,46 @@
       return u;
     }
 
-    function parseIntent(rawText) {
+    function parseProductLine(rawText) {
+      const text = rawText.trim();
+      const baseMatch = text.match(
+        /^([a-zA-Z][a-zA-Z\s]*?)\s+(\d+(?:\.\d+)?)\s*(kg|kgs|litre|litres|liter|liters|l|pack|packs|unit|units)\b(.*)$/i
+      );
+      if (!baseMatch) return null;
+
+      const tail = baseMatch[4] || "";
+      const minMatch = tail.match(/\bmin(?:imum)?\s+(\d+(?:\.\d+)?)/i);
+      const targetMatch = tail.match(/\btarget\s+(\d+(?:\.\d+)?)/i);
+      const priceMatch = tail.match(/\bprice\s+(\d+(?:\.\d+)?)/i);
+
+      return {
+        product: baseMatch[1].trim(),
+        quantity: Number(baseMatch[2]),
+        unit: normalizeUnit(baseMatch[3]),
+        minimum_stock: minMatch ? Number(minMatch[1]) : undefined,
+        target_stock: targetMatch ? Number(targetMatch[1]) : undefined,
+        target_unit_price: priceMatch ? Number(priceMatch[1]) : undefined,
+      };
+    }
+
+    function parseReadyIntent(rawText) {
       const text = rawText.trim();
       const lower = text.toLowerCase();
 
-      // 1. Order decision: "Approve ORD-xxx" / "Reject ORD-xxx"
+      if (lower === "add products" || lower === "add product") {
+        return { type: "START_ADD_PRODUCTS" };
+      }
+
+      // Delivery receipt: "received ORD-xxx" / "receive ORD-xxx"
+      const receiveMatch = text.match(/^(received|receive)\s+([a-z0-9_-]+)\b/i);
+      if (receiveMatch) {
+        return {
+          type: "ORDER_RECEIVE",
+          order_id: receiveMatch[2].toUpperCase(),
+        };
+      }
+
+      // Order decision: "Approve ORD-xxx" / "Reject ORD-xxx"
       const orderMatch = text.match(/^(approve|reject)\s+([a-z0-9_-]+)\b/i);
       if (orderMatch) {
         return {
@@ -396,7 +499,7 @@
         };
       }
 
-      // 2. Low stock: "Kya kam hai?" / "low stock"
+      // Low stock: "Kya kam hai?" / "low stock"
       if (
         lower.includes("kya kam") ||
         lower.includes("kam hai") ||
@@ -407,7 +510,7 @@
         return { type: "LOW_STOCK" };
       }
 
-      // 3. Quotes: "Quotation mangao" / "quotes"
+      // Quotes: "Quotation mangao" / "quotes"
       if (
         lower.includes("quotation") ||
         lower.includes("quote") ||
@@ -417,39 +520,24 @@
         return { type: "QUOTES" };
       }
 
-      // 4. Stock update: "Sugar 4 kg bacha hai" / "Cooking Oil 2 litre bacha hai"
-      const stockMatch = text.match(
-        /^([a-zA-Z][a-zA-Z\s]*?)\s+(\d+(?:\.\d+)?)\s*(kg|kgs|litre|litres|liter|liters|l|pack|packs|unit|units)\b/i
-      );
-      if (stockMatch) {
+      // Stock update: "Sugar 4 kg bacha hai"
+      const parsed = parseProductLine(text);
+      if (parsed) {
         return {
           type: "UPDATE_STOCK",
-          product: stockMatch[1].trim(),
-          quantity: Number(stockMatch[2]),
-          unit: normalizeUnit(stockMatch[3]),
+          product: parsed.product,
+          quantity: parsed.quantity,
+          unit: parsed.unit,
         };
       }
 
       return { type: "UNKNOWN" };
     }
 
-    function addOrderChips(orderId) {
-      document.querySelectorAll(".chip[data-dynamic='1']").forEach((el) => el.remove());
-      for (const action of [`Approve ${orderId}`, `Reject ${orderId}`]) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "chip";
-        btn.dataset.dynamic = "1";
-        btn.dataset.msg = action;
-        btn.textContent = action;
-        quickActionsEl.appendChild(btn);
-      }
-    }
-
     async function callKipps(url, method, body) {
       const token = apiTokenInput.value.trim();
       if (!token) {
-        apiTokenInput.classList.add("token-missing");
+        apiTokenInput.classList.add("input-missing");
         apiTokenInput.focus();
         throw new Error("Please enter your API Bearer token at the top first.");
       }
@@ -479,12 +567,207 @@
       return data;
     }
 
-    async function handleUserMessage(rawText) {
-      const text = rawText.trim();
-      if (!text) return;
+    async function connectPhone() {
+      const phone = normalizePhoneInput(shopPhoneInput.value);
+      if (!phone || phone.replace(/\D/g, "").length < 8) {
+        shopPhoneInput.classList.add("input-missing");
+        shopPhoneInput.focus();
+        addBubble("Error: Please enter a valid test phone number (at least 8 digits).", "error");
+        return;
+      }
+      shopPhoneInput.classList.remove("input-missing");
+      usePhoneBtn.disabled = true;
 
-      addBubble(text, "out");
-      const intent = parseIntent(text);
+      try {
+        const statusData = await callKipps("/kipps/shop/status", "POST", { phone });
+        activePhone = statusData.phone;
+
+        if (statusData.registered) {
+          activeShopName = statusData.shop_name;
+          mode = "READY";
+          shopStatusEl.textContent = "Registered";
+          shopStatusEl.className = "badge ready";
+          headerSubtitleEl.textContent = `${activeShopName} · ${activePhone}`;
+          setReadyChips();
+          addBubble(
+            `Welcome back to ${activeShopName} (${activePhone})!\n` +
+              `Inventory products: ${statusData.product_count}\n` +
+              `Aap stock update, low-stock check, quotation ya order commands bhej sakte hain.`,
+            "in"
+          );
+        } else {
+          activeShopName = "";
+          mode = "REG_SHOP_NAME";
+          regDraft = { shop_name: "", owner_name: "", city: "", budget_limit: 10000 };
+          shopStatusEl.textContent = "Registering";
+          shopStatusEl.className = "badge pending";
+          headerSubtitleEl.textContent = `New Shop · ${activePhone}`;
+          setQuickChips([]);
+          addBubble(
+            `Phone ${activePhone} abhi registered nahi hai. Chaliye registration shuru karte hain!\n` +
+              `Step 1/4: Aapki dukaan ka naam kya hai?`,
+            "in"
+          );
+        }
+        msgInput.focus();
+      } catch (err) {
+        addBubble(`Error: ${err.message}`, "error");
+      } finally {
+        usePhoneBtn.disabled = false;
+      }
+    }
+
+    usePhoneBtn.addEventListener("click", connectPhone);
+    shopPhoneInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        connectPhone();
+      }
+    });
+
+    async function handleRegistrationStep(text) {
+      if (mode === "REG_SHOP_NAME") {
+        regDraft.shop_name = text;
+        mode = "REG_OWNER";
+        addBubble(`Step 2/4: Owner ka naam kya hai?`, "in");
+        return;
+      }
+
+      if (mode === "REG_OWNER") {
+        regDraft.owner_name = text;
+        mode = "REG_CITY";
+        addBubble(`Step 3/4: Dukaan kis city mein hai?`, "in");
+        return;
+      }
+
+      if (mode === "REG_CITY") {
+        regDraft.city = text;
+        mode = "REG_BUDGET";
+        setQuickChips(["10000", "25000"]);
+        addBubble(`Step 4/4: Order budget limit (INR) kitna rakhna hai? (e.g. 10000)`, "in");
+        return;
+      }
+
+      if (mode === "REG_BUDGET") {
+        const val = Number(text.replace(/[^0-9.]/g, ""));
+        if (!Number.isFinite(val) || val <= 0) {
+          addBubble("Error: Please enter a valid positive number for budget limit (e.g. 10000).", "error");
+          return;
+        }
+        regDraft.budget_limit = val;
+        mode = "REG_CONFIRM";
+        setQuickChips(["Yes", "No"]);
+        addBubble(
+          `Please confirm your registration details:\n` +
+            `- Phone: ${activePhone}\n` +
+            `- Shop Name: ${regDraft.shop_name}\n` +
+            `- Owner: ${regDraft.owner_name}\n` +
+            `- City: ${regDraft.city}\n` +
+            `- Budget Limit: INR ${regDraft.budget_limit}\n\n` +
+            `Reply YES to save or NO to re-enter.`,
+          "in"
+        );
+        return;
+      }
+
+      if (mode === "REG_CONFIRM") {
+        const lower = text.toLowerCase();
+        if (lower === "yes" || lower === "y" || lower === "haan" || lower === "confirm") {
+          const data = await callKipps("/kipps/shop/register", "POST", {
+            phone: activePhone,
+            shop_name: regDraft.shop_name,
+            owner_name: regDraft.owner_name,
+            city: regDraft.city,
+            language: "Hinglish",
+            budget_limit: regDraft.budget_limit,
+          });
+          activeShopName = data.shop_name;
+          shopStatusEl.textContent = "Registered";
+          shopStatusEl.className = "badge ready";
+          headerSubtitleEl.textContent = `${activeShopName} · ${activePhone}`;
+          mode = "COLLECT_PRODUCTS";
+          setQuickChips([
+            "Sugar 15 kg min 10 target 20",
+            "Cooking Oil 12 litre min 8 target 20",
+            "Done",
+          ]);
+          addBubble(
+            `${data.message}\n\n` +
+              `Ab apne products ek-ek karke bhejein (e.g. 'Sugar 15 kg' ya 'Sugar 15 kg min 10 target 20 price 39').\n` +
+              `Sab add karne ke baad 'Done' type karein.`,
+            "in"
+          );
+          return;
+        }
+
+        if (lower === "no" || lower === "n" || lower === "nahi" || lower === "cancel") {
+          mode = "REG_SHOP_NAME";
+          regDraft = { shop_name: "", owner_name: "", city: "", budget_limit: 10000 };
+          setQuickChips([]);
+          addBubble("Theek hai, fir se shuru karte hain.\nStep 1/4: Aapki dukaan ka naam kya hai?", "in");
+          return;
+        }
+
+        addBubble("Please reply YES to save or NO to re-enter details.", "in");
+      }
+    }
+
+    async function handleProductCollection(text) {
+      if (text.trim().toLowerCase() === "done") {
+        mode = "READY";
+        setReadyChips();
+        addBubble(
+          `Products saved for ${activeShopName}! Ab aap yeh try kar sakte hain:\n` +
+            `- Sugar 4 kg bacha hai\n` +
+            `- Kya kam hai?\n` +
+            `- Quotation mangao\n` +
+            `- Approve ORD-xxx / Reject ORD-xxx\n` +
+            `- received ORD-xxx`,
+          "in"
+        );
+        return;
+      }
+
+      const parsed = parseProductLine(text);
+      if (!parsed) {
+        addBubble(
+          "Error: Product format samajh nahi aaya. Example: 'Sugar 15 kg' ya 'Sugar 15 kg min 10 target 20', ya khatam karne ke liye 'Done' type karein.",
+          "error"
+        );
+        return;
+      }
+
+      const payload = {
+        phone: activePhone,
+        product: parsed.product,
+        quantity: parsed.quantity,
+        unit: parsed.unit,
+      };
+      if (parsed.minimum_stock !== undefined) payload.minimum_stock = parsed.minimum_stock;
+      if (parsed.target_stock !== undefined) payload.target_stock = parsed.target_stock;
+      if (parsed.target_unit_price !== undefined) payload.target_unit_price = parsed.target_unit_price;
+
+      const data = await callKipps("/kipps/products/add", "POST", payload);
+      addBubble(
+        `Added: ${data.product} = ${data.current_stock} ${data.unit} (min ${data.minimum_stock}, target ${data.target_stock}).\n` +
+          `Aur product bhejein ya 'Done' type karein.`,
+        "in"
+      );
+    }
+
+    async function handleReadyMessage(text) {
+      const intent = parseReadyIntent(text);
+
+      if (intent.type === "START_ADD_PRODUCTS") {
+        mode = "COLLECT_PRODUCTS";
+        setQuickChips([
+          "Sugar 15 kg min 10 target 20",
+          "Cooking Oil 12 litre min 8 target 20",
+          "Done",
+        ]);
+        addBubble("Product bhejein (e.g. 'Rice 20 kg min 10 target 30') ya khatam karne ke liye 'Done' type karein.", "in");
+        return;
+      }
 
       if (intent.type === "UNKNOWN") {
         addBubble(
@@ -492,62 +775,115 @@
             "- Sugar 4 kg bacha hai\n" +
             "- Kya kam hai?\n" +
             "- Quotation mangao\n" +
-            "- Approve ORD-XXXXXXXX / Reject ORD-XXXXXXXX",
+            "- Approve ORD-XXXXXXXX / Reject ORD-XXXXXXXX\n" +
+            "- received ORD-XXXXXXXX\n" +
+            "- Add products",
           "in"
         );
         return;
       }
 
+      if (intent.type === "UPDATE_STOCK") {
+        const data = await callKipps("/kipps/inventory/update", "POST", {
+          phone: activePhone,
+          product: intent.product,
+          quantity: intent.quantity,
+          unit: intent.unit,
+        });
+        const item = data.items[0];
+        let reply = `Stock updated (${activeShopName}): ${item.product_name} = ${item.current_stock} ${item.unit}.`;
+        if (item.is_low_stock) {
+          reply += `\nLow stock alert! Minimum: ${item.minimum_stock} ${item.unit}. Suggested reorder: ${item.suggested_reorder} ${item.unit}.`;
+        } else {
+          reply += "\nStock level is normal.";
+        }
+        addBubble(reply, "in");
+      } else if (intent.type === "LOW_STOCK") {
+        const data = await callKipps(
+          `/kipps/inventory/low-stock?phone=${encodeURIComponent(activePhone)}`,
+          "GET"
+        );
+        if (!data.low_stock_count) {
+          addBubble(`${data.shop_name}: Sabhi products ka stock normal hai!`, "in");
+        } else {
+          const lines = data.products.map(
+            (p) =>
+              `- ${p.product}: ${p.current_stock} ${p.unit} left (min ${p.minimum_stock}, reorder ${p.suggested_reorder} ${p.unit}) [${p.severity}]`
+          );
+          addBubble(`Low-stock items for ${data.shop_name} (${data.low_stock_count}):\n${lines.join("\n")}`, "in");
+        }
+      } else if (intent.type === "QUOTES") {
+        const data = await callKipps("/kipps/replenishment/quotes", "POST", {
+          phone: activePhone,
+        });
+        const lines = data.quotes.map((q) => {
+          const tags = [];
+          if (q.negotiated) tags.push("Counteroffer Accepted");
+          if (q.is_recommended) tags.push("Recommended");
+          const suffix = tags.length ? ` [${tags.join(", ")}]` : "";
+          return `- ${q.supplier_name}: INR ${q.total_landed_cost} (${q.delivery_days}d)${suffix}`;
+        });
+        setReadyChips([`Approve ${data.pending_order_id}`, `Reject ${data.pending_order_id}`]);
+        addBubble(
+          `3 Supplier Quotations for ${data.shop_name}:\n${lines.join("\n")}\n\n${data.recommendation_reason}\nPending Order: ${data.pending_order_id}\nReply: Approve ${data.pending_order_id} or Reject ${data.pending_order_id}`,
+          "in"
+        );
+      } else if (intent.type === "ORDER_DECISION") {
+        const data = await callKipps("/kipps/orders/approve", "POST", {
+          phone: activePhone,
+          order_id: intent.order_id,
+          decision: intent.decision,
+        });
+        if (data.approval_status === "APPROVED") {
+          setReadyChips([`received ${data.order_id}`]);
+          addBubble(
+            `${data.message}\nStatus: ${data.approval_status} (${data.order_status})\nSupplier: ${data.supplier_name}\nTotal: INR ${data.total_amount}\n\nNote: Stock abhi badha nahi hai. Delivery milne par 'received ${data.order_id}' bhejein.`,
+            "in"
+          );
+        } else {
+          setReadyChips();
+          addBubble(
+            `${data.message}\nStatus: ${data.approval_status} (${data.order_status})`,
+            "in"
+          );
+        }
+      } else if (intent.type === "ORDER_RECEIVE") {
+        const data = await callKipps("/kipps/orders/receive", "POST", {
+          phone: activePhone,
+          order_id: intent.order_id,
+        });
+        setReadyChips();
+        const lines = data.updated_items.map(
+          (it) => `- ${it.product}: +${it.added_quantity} ${it.unit} -> New stock: ${it.new_stock} ${it.unit}`
+        );
+        addBubble(
+          `${data.message}\nStatus: ${data.order_status}\nUpdated Inventory:\n${lines.join("\n")}`,
+          "in"
+        );
+      }
+    }
+
+    async function handleUserMessage(rawText) {
+      const text = rawText.trim();
+      if (!text) return;
+
+      addBubble(text, "out");
+
+      if (mode === "NEED_PHONE") {
+        addBubble("Error: Please enter your test phone number above and click 'Use Phone' first.", "error");
+        shopPhoneInput.classList.add("input-missing");
+        shopPhoneInput.focus();
+        return;
+      }
+
       sendBtn.disabled = true;
       try {
-        if (intent.type === "UPDATE_STOCK") {
-          const data = await callKipps("/kipps/inventory/update", "POST", {
-            product: intent.product,
-            quantity: intent.quantity,
-            unit: intent.unit,
-          });
-          const item = data.items[0];
-          let reply = `Stock updated: ${item.product_name} = ${item.current_stock} ${item.unit}.`;
-          if (item.is_low_stock) {
-            reply += `\nLow stock alert! Minimum: ${item.minimum_stock} ${item.unit}. Suggested reorder: ${item.suggested_reorder} ${item.unit}.`;
-          } else {
-            reply += "\nStock level is normal.";
-          }
-          addBubble(reply, "in");
-        } else if (intent.type === "LOW_STOCK") {
-          const data = await callKipps("/kipps/inventory/low-stock", "GET");
-          if (!data.low_stock_count) {
-            addBubble("Sabhi products ka stock normal hai! Koi low-stock item nahi hai.", "in");
-          } else {
-            const lines = data.products.map(
-              (p) =>
-                `- ${p.product}: ${p.current_stock} ${p.unit} left (min ${p.minimum_stock}, reorder ${p.suggested_reorder} ${p.unit}) [${p.severity}]`
-            );
-            addBubble(`Low-stock items (${data.low_stock_count}):\n${lines.join("\n")}`, "in");
-          }
-        } else if (intent.type === "QUOTES") {
-          const data = await callKipps("/kipps/replenishment/quotes", "POST");
-          const lines = data.quotes.map((q) => {
-            const tags = [];
-            if (q.negotiated) tags.push("Counteroffer Accepted");
-            if (q.is_recommended) tags.push("Recommended");
-            const suffix = tags.length ? ` [${tags.join(", ")}]` : "";
-            return `- ${q.supplier_name}: INR ${q.total_landed_cost} (${q.delivery_days}d)${suffix}`;
-          });
-          addOrderChips(data.pending_order_id);
-          addBubble(
-            `3 Supplier Quotations:\n${lines.join("\n")}\n\n${data.recommendation_reason}\nPending Order: ${data.pending_order_id}\nReply: Approve ${data.pending_order_id} or Reject ${data.pending_order_id}`,
-            "in"
-          );
-        } else if (intent.type === "ORDER_DECISION") {
-          const data = await callKipps("/kipps/orders/approve", "POST", {
-            order_id: intent.order_id,
-            decision: intent.decision,
-          });
-          addBubble(
-            `${data.message}\nStatus: ${data.approval_status} (${data.order_status})\nSupplier: ${data.supplier_name}\nTotal: INR ${data.total_amount}`,
-            "in"
-          );
+        if (mode.startsWith("REG_")) {
+          await handleRegistrationStep(text);
+        } else if (mode === "COLLECT_PRODUCTS") {
+          await handleProductCollection(text);
+        } else {
+          await handleReadyMessage(text);
         }
       } catch (err) {
         addBubble(`Error: ${err.message}`, "error");
@@ -571,15 +907,12 @@
     });
 
     addBubble(
-      "Namaste! Main DukaanSaathi AI hoon (Mahesh General Store).\n" +
-        "Upar apna API Bearer token daalein aur message bhejein:\n" +
-        "- Sugar 4 kg bacha hai\n" +
-        "- Kya kam hai?\n" +
-        "- Quotation mangao\n" +
-        "- Approve ORD-xxx / Reject ORD-xxx",
+      "Namaste! Main DukaanSaathi AI hoon.\n" +
+        "1. Upar apna API Bearer token paste karein.\n" +
+        "2. Apna test phone number daalkar 'Use Phone' dabayein.\n" +
+        "Naya phone hone par main step-by-step registration aur products collect karunga.",
       "in"
     );
   </script>
 </body>
 </html>
-

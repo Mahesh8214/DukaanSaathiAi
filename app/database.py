@@ -39,18 +39,21 @@ def init_db(
     db_name: str | None = None,
     mongodb_uri: str | None = None,
 ) -> Database[dict[str, Any]]:
-    """Ensure required MongoDB indexes exist idempotently."""
+    """Ensure required MongoDB indexes exist idempotently across the 6 collections."""
     db = get_database(db_name=db_name, mongodb_uri=mongodb_uri)
-    db["stores"].create_index([("store_id", ASCENDING)], unique=True)
-    db["products"].create_index(
-        [("store_id", ASCENDING), ("product_name_lower", ASCENDING)],
+    db["shops"].create_index([("phone", ASCENDING)], unique=True)
+    db["shops"].create_index([("phone_digits", ASCENDING)], unique=True, sparse=True)
+    db["shops"].create_index([("store_id", ASCENDING)], sparse=True)
+    db["inventory"].create_index(
+        [("shop_phone", ASCENDING), ("product_name_lower", ASCENDING)],
         unique=True,
     )
     db["suppliers"].create_index([("supplier_id", ASCENDING)], unique=True)
-    db["replenishment_requests"].create_index([("replenishment_id", ASCENDING)], unique=True)
     db["quotations"].create_index([("quote_id", ASCENDING)], unique=True)
+    db["quotations"].create_index([("shop_phone", ASCENDING), ("replenishment_id", ASCENDING)])
     db["purchase_orders"].create_index([("order_id", ASCENDING)], unique=True)
-    db["automation_logs"].create_index([("store_id", ASCENDING), ("created_at", DESCENDING)])
+    db["purchase_orders"].create_index([("shop_phone", ASCENDING), ("order_id", ASCENDING)])
+    db["conversations"].create_index([("shop_phone", ASCENDING), ("created_at", DESCENDING)])
     return db
 
 

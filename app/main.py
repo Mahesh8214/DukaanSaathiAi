@@ -1,9 +1,11 @@
 """FastAPI application entrypoint for DukaanSaathi AI MVP."""
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Optional
 
 from fastapi import Body, Depends, FastAPI, Query
+from fastapi.responses import HTMLResponse
 
 from app.auth import verify_bearer_token
 from app.config import get_settings
@@ -25,6 +27,7 @@ from app.schemas import (
     ReplenishmentQuotesResponse,
     UpdateMode,
 )
+from app.database import close_clients
 from app.seed import seed_demo_data
 from app.services.inventory_service import get_low_stock_products, update_inventory
 from app.services.order_service import approve_order
@@ -33,19 +36,23 @@ from app.services.replenishment_service import generate_replenishment_quotes
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Ensure SQLite schema and demo store sample data exist on startup."""
+    """Ensure MongoDB indexes exist and seed demo data only if empty."""
     seed_demo_data()
     yield
+    close_clients()
 
 
 settings = get_settings()
 app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
-    description="Simple MVP backend for DukaanSaathi AI with FastAPI, SQLite, and Bearer auth.",
+    description="Simple MVP backend for DukaanSaathi AI with FastAPI, MongoDB Atlas, and Bearer auth.",
     lifespan=lifespan,
     swagger_ui_parameters={"persistAuthorization": True},
 )
+
+
+CHAT_HTML_PATH = Path(__file__).resolve().parent / "static" / "chat.html"
 
 
 @app.get("/", tags=["Health"])
@@ -57,8 +64,10 @@ def root() -> dict[str, object]:
         "store_id": cfg.demo_store_id,
         "store_name": cfg.demo_store_name,
         "docs_url": "/docs",
+        "chat_url": "/chat",
         "health_url": "/health",
         "endpoints": [
+            "GET /chat",
             "POST /inventory/update",
             "GET /inventory/low-stock",
             "POST /replenishment/quotes",
@@ -69,6 +78,12 @@ def root() -> dict[str, object]:
             "POST /kipps/orders/approve",
         ],
     }
+
+
+@app.get("/chat", response_class=HTMLResponse, tags=["Chat"])
+def chat_page() -> HTMLResponse:
+    """Serve the WhatsApp-style keyword-matching chat UI."""
+    return HTMLResponse(content=CHAT_HTML_PATH.read_text(encoding="utf-8"))
 
 
 @app.get("/health", tags=["Health"])

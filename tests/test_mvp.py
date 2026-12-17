@@ -1,25 +1,48 @@
 """Automated tests for the DukaanSaathi AI MVP."""
 
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 
+from app.database import get_database
 from app.main import app
 from app.seed import seed_demo_data
 
 TOKEN = "test-secret-token"
 AUTH_HEADERS = {"Authorization": f"Bearer {TOKEN}"}
+COLLECTIONS = (
+    "stores",
+    "products",
+    "suppliers",
+    "replenishment_requests",
+    "quotations",
+    "purchase_orders",
+    "automation_logs",
+)
+
+
+def _clear_database(db_name: str) -> None:
+    db = get_database(db_name=db_name)
+    for col in COLLECTIONS:
+        db[col].delete_many({})
 
 
 @pytest.fixture()
-def client(tmp_path, monkeypatch):
-    db_file = tmp_path / "test_dukaansaathi.db"
-    monkeypatch.setenv("DATABASE_PATH", str(db_file))
+def client(monkeypatch):
+    prod_db = os.getenv("MONGODB_DB_NAME", "dukaansaathi")
+    test_db_name = os.getenv("MONGODB_TEST_DB_NAME", "dukaansaathi_test")
+    assert test_db_name != prod_db, "Tests must run against a separate test database."
+
+    monkeypatch.setenv("MONGODB_DB_NAME", test_db_name)
     monkeypatch.setenv("API_BEARER_TOKEN", TOKEN)
     monkeypatch.setenv("DEMO_BUDGET_LIMIT", "10000.0")
 
-    seed_demo_data(str(db_file))
+    _clear_database(test_db_name)
+    seed_demo_data(db_name=test_db_name)
     with TestClient(app) as test_client:
         yield test_client
+    _clear_database(test_db_name)
 
 
 def test_root_and_health_are_public(client: TestClient):
@@ -215,17 +238,12 @@ def test_budget_limit_enforced_on_approval(client: TestClient):
     assert "budget limit" in approve_res.json()["detail"].lower()
 
 
-def test_kipps_inventory_update_preserves_thresholds_and_prices(client: TestClient, tmp_path):
-    from app.database import get_connection
-
-    db_file = str(tmp_path / "test_dukaansaathi.db")
-    with get_connection(db_file) as conn:
-        before = dict(
-            conn.execute(
-                "SELECT minimum_stock, target_stock, target_unit_price, max_unit_price "
-                "FROM products WHERE store_id = 'STORE-001' AND product_name = 'Sugar'"
-            ).fetchone()
-        )
+def test_kipps_inventory_update_preserves_thresholds_and_prices(client: TestClient):
+    db = get_database()
+    before_doc = db["products"].find_one(
+        {"store_id": "STORE-001", "product_name": "Sugar"},
+        {"_id": 0, "minimum_stock": 1, "target_stock": 1, "target_unit_price": 1, "max_unit_price": 1},
+    )
 
     res = client.post(
         "/kipps/inventory/update",
@@ -244,14 +262,11 @@ def test_kipps_inventory_update_preserves_thresholds_and_prices(client: TestClie
     assert item["is_low_stock"] is True
     assert item["suggested_reorder"] == 16.0
 
-    with get_connection(db_file) as conn:
-        after = dict(
-            conn.execute(
-                "SELECT minimum_stock, target_stock, target_unit_price, max_unit_price "
-                "FROM products WHERE store_id = 'STORE-001' AND product_name = 'Sugar'"
-            ).fetchone()
-        )
-    assert after == before
+    after_doc = db["products"].find_one(
+        {"store_id": "STORE-001", "product_name": "Sugar"},
+        {"_id": 0, "minimum_stock": 1, "target_stock": 1, "target_unit_price": 1, "max_unit_price": 1},
+    )
+    assert after_doc == before_doc
 
 
 def test_kipps_short_endpoints_flow(client: TestClient):
@@ -302,3 +317,33 @@ def test_kipps_short_endpoints_flow(client: TestClient):
     assert a_body["store_id"] == "STORE-001"
     assert a_body["approval_status"] == "APPROVED"
     assert a_body["order_status"] == "DISPATCHED"
+
+
+def test_seed_does_not_overwrite_existing_data(client: TestClient):
+    update_res = client.post(
+        "/kipps/inventory/update",
+        headers=AUTH_HEADERS,
+        json={"product": "Sugar", "quantity": 4, "unit": "kg"},
+    )
+    assert update_res.status_code == 200
+
+    # Simulate an app restart calling seed_demo_data() again
+    seed_demo_data()
+
+    db = get_database()
+    sugar = db["products"].find_one({"store_id": "STORE-001", "product_name": "Sugar"})
+    assert sugar is not None
+    assert sugar["current_stock"] == 4.0
+
+
+def test_chat_page_serves_whatsapp_ui_without_token(client: TestClient):
+    res = client.get("/chat")
+    assert res.status_code == 200
+    assert "text/html" in res.headers["content-type"]
+    html = res.text
+    assert "/kipps/inventory/update" in html
+    assert "/kipps/inventory/low-stock" in html
+    assert "/kipps/replenishment/quotes" in html
+    assert "/kipps/orders/approve" in html
+    assert "dukaansaathi-demo-token" not in html
+    assert TOKEN not in html

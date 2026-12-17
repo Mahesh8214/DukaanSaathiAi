@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DukaanSaathi AI — WhatsApp Chat</title>
+  <style>
+    :root {
+      --wa-teal-dark: #075e54;
+      --wa-teal: #128c7e;
+      --wa-bg: #efeae2;
+      --wa-panel: #f0f2f5;
+      --wa-out: #d9fdd3;
+      --wa-in: #ffffff;
+      --wa-err-bg: #fde8e8;
+      --wa-err-border: #e02424;
+      --wa-text: #111b21;
+      --wa-muted: #667781;
+      --wa-border: #d1d7db;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #d1d7db;
+      color: var(--wa-text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+    }
+
+    .chat-shell {
+      width: 100%;
+      max-width: 540px;
+      height: 88vh;
+      min-height: 540px;
+      background: var(--wa-bg);
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 12px 32px rgba(17, 27, 33, 0.18);
+      border: 1px solid var(--wa-border);
+    }
+
+    .wa-header {
+      background: var(--wa-teal-dark);
+      color: #ffffff;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .wa-profile {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .wa-avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: #25d366;
+      color: #075e54;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      flex-shrink: 0;
+    }
+
+    .wa-title {
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+
+    .wa-subtitle {
+      font-size: 12px;
+      opacity: 0.85;
+      margin-top: 2px;
+    }
+
+    .token-bar {
+      background: var(--wa-panel);
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--wa-border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .token-bar label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--wa-muted);
+    }
+
+    .token-input-wrap {
+      flex: 1;
+      min-width: 180px;
+      display: flex;
+      gap: 6px;
+    }
+
+    .token-bar input {
+      flex: 1;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--wa-border);
+      font-size: 13px;
+      outline: none;
+      background: #ffffff;
+    }
+
+    .token-bar input:focus {
+      border-color: var(--wa-teal);
+    }
+
+    .token-bar input.token-missing {
+      border-color: var(--wa-err-border);
+      background: #fff5f5;
+    }
+
+    .btn-small {
+      border: 1px solid var(--wa-border);
+      background: #ffffff;
+      color: var(--wa-text);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .btn-small:hover {
+      background: #f5f6f6;
+    }
+
+    .token-status {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #fde8e8;
+      color: #9b1c1c;
+    }
+
+    .token-status.ready {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background-image: radial-gradient(rgba(17, 27, 33, 0.04) 1px, transparent 0);
+      background-size: 18px 18px;
+    }
+
+    .bubble {
+      max-width: 85%;
+      padding: 9px 12px 6px;
+      border-radius: 10px;
+      font-size: 14px;
+      line-height: 1.45;
+      box-shadow: 0 1px 1px rgba(0, 0, 0, 0.08);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .bubble.out {
+      align-self: flex-end;
+      background: var(--wa-out);
+      border-top-right-radius: 2px;
+    }
+
+    .bubble.in {
+      align-self: flex-start;
+      background: var(--wa-in);
+      border-top-left-radius: 2px;
+    }
+
+    .bubble.error {
+      align-self: flex-start;
+      background: var(--wa-err-bg);
+      border: 1px solid var(--wa-err-border);
+      color: #7f1d1d;
+      border-top-left-radius: 2px;
+    }
+
+    .bubble-time {
+      display: block;
+      text-align: right;
+      font-size: 10px;
+      color: var(--wa-muted);
+      margin-top: 4px;
+    }
+
+    .quick-actions {
+      background: var(--wa-panel);
+      padding: 8px 12px 4px;
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      border-top: 1px solid var(--wa-border);
+    }
+
+    .chip {
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: var(--wa-teal-dark);
+      border-radius: 16px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .chip:hover {
+      background: #e6f4f1;
+    }
+
+    .composer {
+      background: var(--wa-panel);
+      padding: 10px 12px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .composer input {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 20px;
+      border: 1px solid var(--wa-border);
+      font-size: 14px;
+      outline: none;
+      background: #ffffff;
+    }
+
+    .composer input:focus {
+      border-color: var(--wa-teal);
+    }
+
+    .send-btn {
+      background: var(--wa-teal);
+      color: #ffffff;
+      border: none;
+      border-radius: 20px;
+      padding: 10px 18px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .send-btn:hover {
+      background: var(--wa-teal-dark);
+    }
+
+    .send-btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+  <div class="chat-shell">
+    <header class="wa-header">
+      <div class="wa-profile">
+        <div class="wa-avatar">DS</div>
+        <div>
+          <div class="wa-title">DukaanSaathi AI</div>
+          <div class="wa-subtitle">Mahesh General Store · STORE-001</div>
+        </div>
+      </div>
+    </header>
+
+    <div class="token-bar">
+      <label for="apiToken">API Token</label>
+      <div class="token-input-wrap">
+        <input
+          id="apiToken"
+          type="password"
+          placeholder="Paste your Bearer token..."
+          autocomplete="off"
+        />
+        <button id="toggleTokenBtn" type="button" class="btn-small">Show</button>
+      </div>
+      <span id="tokenStatus" class="token-status">Required</span>
+    </div>
+
+    <main id="messages" class="messages"></main>
+
+    <div id="quickActions" class="quick-actions">
+      <button type="button" class="chip" data-msg="Sugar 4 kg bacha hai">Sugar 4 kg bacha hai</button>
+      <button type="button" class="chip" data-msg="Kya kam hai?">Kya kam hai?</button>
+      <button type="button" class="chip" data-msg="Quotation mangao">Quotation mangao</button>
+    </div>
+
+    <form id="chatForm" class="composer">
+      <input
+        id="msgInput"
+        type="text"
+        placeholder="Type a message (e.g. Sugar 4 kg bacha hai)..."
+        autocomplete="off"
+      />
+      <button id="sendBtn" type="submit" class="send-btn">Send</button>
+    </form>
+  </div>
+
+  <script>
+    const messagesEl = document.getElementById("messages");
+    const chatForm = document.getElementById("chatForm");
+    const msgInput = document.getElementById("msgInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const apiTokenInput = document.getElementById("apiToken");
+    const toggleTokenBtn = document.getElementById("toggleTokenBtn");
+    const tokenStatusEl = document.getElementById("tokenStatus");
+    const quickActionsEl = document.getElementById("quickActions");
+
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function nowTime() {
+      return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    }
+
+    function addBubble(text, kind) {
+      const div = document.createElement("div");
+      div.className = `bubble ${kind}`;
+      div.innerHTML = `${escapeHtml(text)}<span class="bubble-time">${nowTime()}</span>`;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function updateTokenBadge() {
+      const hasToken = apiTokenInput.value.trim().length > 0;
+      tokenStatusEl.textContent = hasToken ? "Token Set" : "Required";
+      tokenStatusEl.classList.toggle("ready", hasToken);
+      if (hasToken) {
+        apiTokenInput.classList.remove("token-missing");
+      }
+    }
+
+    apiTokenInput.addEventListener("input", updateTokenBadge);
+
+    toggleTokenBtn.addEventListener("click", () => {
+      const isPassword = apiTokenInput.type === "password";
+      apiTokenInput.type = isPassword ? "text" : "password";
+      toggleTokenBtn.textContent = isPassword ? "Hide" : "Show";
+    });
+
+    function normalizeUnit(rawUnit) {
+      const u = rawUnit.toLowerCase();
+      if (u === "kgs") return "kg";
+      if (u === "litres" || u === "liter" || u === "liters" || u === "l") return "litre";
+      if (u === "packs") return "pack";
+      if (u === "units") return "unit";
+      return u;
+    }
+
+    function parseIntent(rawText) {
+      const text = rawText.trim();
+      const lower = text.toLowerCase();
+
+      // 1. Order decision: "Approve ORD-xxx" / "Reject ORD-xxx"
+      const orderMatch = text.match(/^(approve|reject)\s+([a-z0-9_-]+)\b/i);
+      if (orderMatch) {
+        return {
+          type: "ORDER_DECISION",
+          decision: orderMatch[1].toUpperCase(),
+          order_id: orderMatch[2].toUpperCase(),
+        };
+      }
+
+      // 2. Low stock: "Kya kam hai?" / "low stock"
+      if (
+        lower.includes("kya kam") ||
+        lower.includes("kam hai") ||
+        lower.includes("low stock") ||
+        lower.includes("low-stock") ||
+        lower.includes("shortage")
+      ) {
+        return { type: "LOW_STOCK" };
+      }
+
+      // 3. Quotes: "Quotation mangao" / "quotes"
+      if (
+        lower.includes("quotation") ||
+        lower.includes("quote") ||
+        lower.includes("mangao") ||
+        lower.includes("replenishment")
+      ) {
+        return { type: "QUOTES" };
+      }
+
+      // 4. Stock update: "Sugar 4 kg bacha hai" / "Cooking Oil 2 litre bacha hai"
+      const stockMatch = text.match(
+        /^([a-zA-Z][a-zA-Z\s]*?)\s+(\d+(?:\.\d+)?)\s*(kg|kgs|litre|litres|liter|liters|l|pack|packs|unit|units)\b/i
+      );
+      if (stockMatch) {
+        return {
+          type: "UPDATE_STOCK",
+          product: stockMatch[1].trim(),
+          quantity: Number(stockMatch[2]),
+          unit: normalizeUnit(stockMatch[3]),
+        };
+      }
+
+      return { type: "UNKNOWN" };
+    }
+
+    function addOrderChips(orderId) {
+      document.querySelectorAll(".chip[data-dynamic='1']").forEach((el) => el.remove());
+      for (const action of [`Approve ${orderId}`, `Reject ${orderId}`]) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chip";
+        btn.dataset.dynamic = "1";
+        btn.dataset.msg = action;
+        btn.textContent = action;
+        quickActionsEl.appendChild(btn);
+      }
+    }
+
+    async function callKipps(url, method, body) {
+      const token = apiTokenInput.value.trim();
+      if (!token) {
+        apiTokenInput.classList.add("token-missing");
+        apiTokenInput.focus();
+        throw new Error("Please enter your API Bearer token at the top first.");
+      }
+
+      const headers = { Authorization: `Bearer ${token}` };
+      const options = { method, headers };
+      if (body !== undefined) {
+        headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(body);
+      }
+
+      const res = await fetch(url, options);
+      let data = null;
+      try {
+        data = await res.json();
+      } catch (_) {
+        data = null;
+      }
+
+      if (!res.ok) {
+        const detail =
+          (data && (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail))) ||
+          res.statusText ||
+          "Request failed";
+        throw new Error(`HTTP ${res.status}: ${detail}`);
+      }
+      return data;
+    }
+
+    async function handleUserMessage(rawText) {
+      const text = rawText.trim();
+      if (!text) return;
+
+      addBubble(text, "out");
+      const intent = parseIntent(text);
+
+      if (intent.type === "UNKNOWN") {
+        addBubble(
+          "Samajh nahi aaya. Try one of these:\n" +
+            "- Sugar 4 kg bacha hai\n" +
+            "- Kya kam hai?\n" +
+            "- Quotation mangao\n" +
+            "- Approve ORD-XXXXXXXX / Reject ORD-XXXXXXXX",
+          "in"
+        );
+        return;
+      }
+
+      sendBtn.disabled = true;
+      try {
+        if (intent.type === "UPDATE_STOCK") {
+          const data = await callKipps("/kipps/inventory/update", "POST", {
+            product: intent.product,
+            quantity: intent.quantity,
+            unit: intent.unit,
+          });
+          const item = data.items[0];
+          let reply = `Stock updated: ${item.product_name} = ${item.current_stock} ${item.unit}.`;
+          if (item.is_low_stock) {
+            reply += `\nLow stock alert! Minimum: ${item.minimum_stock} ${item.unit}. Suggested reorder: ${item.suggested_reorder} ${item.unit}.`;
+          } else {
+            reply += "\nStock level is normal.";
+          }
+          addBubble(reply, "in");
+        } else if (intent.type === "LOW_STOCK") {
+          const data = await callKipps("/kipps/inventory/low-stock", "GET");
+          if (!data.low_stock_count) {
+            addBubble("Sabhi products ka stock normal hai! Koi low-stock item nahi hai.", "in");
+          } else {
+            const lines = data.products.map(
+              (p) =>
+                `- ${p.product}: ${p.current_stock} ${p.unit} left (min ${p.minimum_stock}, reorder ${p.suggested_reorder} ${p.unit}) [${p.severity}]`
+            );
+            addBubble(`Low-stock items (${data.low_stock_count}):\n${lines.join("\n")}`, "in");
+          }
+        } else if (intent.type === "QUOTES") {
+          const data = await callKipps("/kipps/replenishment/quotes", "POST");
+          const lines = data.quotes.map((q) => {
+            const tags = [];
+            if (q.negotiated) tags.push("Counteroffer Accepted");
+            if (q.is_recommended) tags.push("Recommended");
+            const suffix = tags.length ? ` [${tags.join(", ")}]` : "";
+            return `- ${q.supplier_name}: INR ${q.total_landed_cost} (${q.delivery_days}d)${suffix}`;
+          });
+          addOrderChips(data.pending_order_id);
+          addBubble(
+            `3 Supplier Quotations:\n${lines.join("\n")}\n\n${data.recommendation_reason}\nPending Order: ${data.pending_order_id}\nReply: Approve ${data.pending_order_id} or Reject ${data.pending_order_id}`,
+            "in"
+          );
+        } else if (intent.type === "ORDER_DECISION") {
+          const data = await callKipps("/kipps/orders/approve", "POST", {
+            order_id: intent.order_id,
+            decision: intent.decision,
+          });
+          addBubble(
+            `${data.message}\nStatus: ${data.approval_status} (${data.order_status})\nSupplier: ${data.supplier_name}\nTotal: INR ${data.total_amount}`,
+            "in"
+          );
+        }
+      } catch (err) {
+        addBubble(`Error: ${err.message}`, "error");
+      } finally {
+        sendBtn.disabled = false;
+        msgInput.focus();
+      }
+    }
+
+    chatForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = msgInput.value;
+      msgInput.value = "";
+      handleUserMessage(text);
+    });
+
+    quickActionsEl.addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      handleUserMessage(btn.dataset.msg || "");
+    });
+
+    addBubble(
+      "Namaste! Main DukaanSaathi AI hoon (Mahesh General Store).\n" +
+        "Upar apna API Bearer token daalein aur message bhejein:\n" +
+        "- Sugar 4 kg bacha hai\n" +
+        "- Kya kam hai?\n" +
+        "- Quotation mangao\n" +
+        "- Approve ORD-xxx / Reject ORD-xxx",
+      "in"
+    );
+  </script>
+</body>
+</html>
+

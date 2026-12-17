@@ -1,9 +1,10 @@
-"""Shared helpers for demo store validation and audit logging."""
+"""Shared helpers for demo store validation and audit logging in MongoDB."""
 
-import sqlite3
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import HTTPException, status
+from pymongo.database import Database
 
 from app.config import get_settings
 
@@ -13,7 +14,10 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def get_demo_store(conn: sqlite3.Connection, requested_store_id: str | None = None) -> sqlite3.Row:
+def get_demo_store(
+    db: Database[dict[str, Any]],
+    requested_store_id: str | None = None,
+) -> dict[str, Any]:
     """Resolve and validate the single configured demo store."""
     settings = get_settings()
     target_id = requested_store_id or settings.demo_store_id
@@ -23,10 +27,7 @@ def get_demo_store(conn: sqlite3.Connection, requested_store_id: str | None = No
             detail=f"Unknown store '{target_id}'. Only demo store '{settings.demo_store_id}' is active.",
         )
 
-    store = conn.execute(
-        "SELECT * FROM stores WHERE store_id = ?",
-        (target_id,),
-    ).fetchone()
+    store = db["stores"].find_one({"store_id": target_id})
     if store is None:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -36,19 +37,21 @@ def get_demo_store(conn: sqlite3.Connection, requested_store_id: str | None = No
 
 
 def log_automation_event(
-    conn: sqlite3.Connection,
+    db: Database[dict[str, Any]],
     store_id: str,
     event_type: str,
     action: str,
     status_label: str,
     details: str | None = None,
 ) -> None:
-    """Persist an auditable automation event in SQLite."""
-    conn.execute(
-        """
-        INSERT INTO automation_logs (store_id, event_type, action, status, details, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        (store_id, event_type, action, status_label, details, utc_now_iso()),
+    """Persist an auditable automation event in MongoDB."""
+    db["automation_logs"].insert_one(
+        {
+            "store_id": store_id,
+            "event_type": event_type,
+            "action": action,
+            "status": status_label,
+            "details": details,
+            "created_at": utc_now_iso(),
+        }
     )
-
